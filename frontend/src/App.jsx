@@ -3580,11 +3580,16 @@ function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBookin
   const wrapRef = useRef(null);
   const [fillH, setFillH] = useState(600);
   useEffect(() => {
+    // First guess from the timeline's position, then trim by however much the page still overflows the window.
     const measure = () => {
       const el = wrapRef.current;
       if (!el) return;
       const top = el.getBoundingClientRect().top + window.scrollY;
       setFillH(Math.max(320, window.innerHeight - top - 44));
+      requestAnimationFrame(() => {
+        const over = document.documentElement.scrollHeight - window.innerHeight;
+        if (over > 0) setFillH((h) => Math.max(320, h - over));
+      });
     };
     measure();
     const t = setTimeout(measure, 300);
