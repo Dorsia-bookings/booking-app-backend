@@ -63,6 +63,9 @@ const SITE_CSS = `
 .dsite { container-type: inline-size; container-name: dsite; position: relative; background: var(--s-bg); color: var(--s-text);
   font-family: var(--s-body-font); font-weight: var(--s-body-weight); -webkit-font-smoothing: antialiased; }
 .dsite *, .dsite *::before, .dsite *::after { box-sizing: border-box; }
+.dsite { overflow-x: clip; }
+.dsite input, .dsite select, .dsite textarea { max-width: 100%; min-width: 0; }
+.dsite input[type="date"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-height: 46px; }
 .dsite a { color: inherit; text-decoration: none; }
 .dsite a:hover { color: var(--s-hover); }
 .dsite .s-head { font-family: var(--s-head-font); font-weight: var(--s-head-weight); line-height: 1.1; margin: 0; }
