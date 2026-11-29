@@ -1060,7 +1060,7 @@ function statusOf(booking) {
   return { tone: "success", label: "Confirmed" };
 }
 
-export function OwnerDashboard({ bookings, floorElements, setFloorElements, roomSize, setRoomSize, sittings, setSittings, terms, setTerms, sections, setSections, addBooking, removeBooking, updateBooking, toggleArrival, setArrivalAll, customerNotes, setCustomerNote, refundDeposit, onLogout, userEmail, bookingPageUrl, isOwner = true, roleLabel, onOpenTeam, onChangePassword, allRestaurantsUrl, waitlist, waitlistActions, onOpenWebsite }) {
+export function OwnerDashboard({ bookings, floorElements, setFloorElements, roomSize, setRoomSize, sittings, setSittings, terms, setTerms, sections, setSections, addBooking, removeBooking, updateBooking, toggleArrival, setArrivalAll, customerNotes, setCustomerNote, refundDeposit, onLogout, userEmail, bookingPageUrl, isOwner = true, roleLabel, onOpenTeam, onChangePassword, allRestaurantsUrl, waitlist, waitlistActions, onOpenWebsite, timelineStep = 15, setTimelineStep }) {
   const [date, setDate] = useState(todayISO());
   const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [walkInPrefill, setWalkInPrefill] = useState(null);
@@ -1331,7 +1331,15 @@ export function OwnerDashboard({ bookings, floorElements, setFloorElements, room
       )}
 
       {view === "timeline" && (
-        <TimelineDay bookings={dayBookings} tables={tables} sittings={sittings} date={date} onEditBooking={setEditingBookingId} />
+        <TimelineDay
+          bookings={dayBookings}
+          tables={tables}
+          sittings={sittings}
+          date={date}
+          step={timelineStep}
+          onEditBooking={setEditingBookingId}
+          onChangeBooking={updateBooking}
+        />
       )}
 
       {view !== "timeline" && view !== "live" && (view === "floor" ? (
@@ -1688,6 +1696,8 @@ export function OwnerDashboard({ bookings, floorElements, setFloorElements, room
         <SettingsModal
           terms={terms}
           onSaveTerms={setTerms}
+          timelineStep={timelineStep}
+          onSaveTimelineStep={setTimelineStep}
           onOpenTimeSlots={() => { setSettingsOpen(false); setTimeSlotsOpen(true); }}
           tables={tables}
           onUpdateTable={(id, patch) => {
@@ -1712,7 +1722,7 @@ export function OwnerDashboard({ bookings, floorElements, setFloorElements, room
   );
 }
 
-function SettingsModal({ terms, onSaveTerms, onOpenTimeSlots, tables, onUpdateTable, onClose }) {
+function SettingsModal({ terms, onSaveTerms, timelineStep, onSaveTimelineStep, onOpenTimeSlots, tables, onUpdateTable, onClose }) {
   useEscapeToClose(() => onClose());
   const [draftTerms, setDraftTerms] = useState(terms);
   const [justSaved, setJustSaved] = useState(false);
@@ -1828,6 +1838,24 @@ function SettingsModal({ terms, onSaveTerms, onOpenTimeSlots, tables, onUpdateTa
             Edit
           </button>
         </div>
+
+        {onSaveTimelineStep && (
+          <div style={{ background: "#2C2C2E", border: "1px solid #38383A", borderRadius: 10, padding: 14, marginBottom: 18 }}>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>Timeline steps</div>
+            <div style={{ fontSize: 12, color: "#98989D", margin: "2px 0 10px" }}>Dragging or stretching a booking on the timeline moves it in steps of:</div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {[5, 10, 15, 30, 60].map((m) => (
+                <button
+                  key={m}
+                  onClick={() => onSaveTimelineStep(m)}
+                  style={{ padding: "7px 12px", borderRadius: 999, border: "1px solid " + (timelineStep === m ? "#0A84FF" : "#38383A"), background: timelineStep === m ? "#0A84FF" : "transparent", color: "#fff", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}
+                >
+                  {m} min
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div style={{ fontSize: 12, fontWeight: 700, color: "#98989D", marginBottom: 6 }}>TABLE PRIORITY & PARTY SIZES</div>
         <div style={{ fontSize: 12, color: "#636366", marginBottom: 10 }}>
@@ -3512,30 +3540,43 @@ function LiveBoard({ bookings, tables, sittings, date, toggleArrival, setArrival
   );
 }
 
-function TimelineDay({ bookings, tables, sittings, date, onEditBooking }) {
+function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBooking, onChangeBooking }) {
   const PX_PER_MIN = 2.2;
   const ROW_H = 48;
   const LABEL_W = 140;
+  const EDGE = 9; // px at each end of a booking that stretches it instead of moving it
 
-  const [tick, setTick] = useState(0);
+  const [, setTick] = useState(0);
   useEffect(() => {
     const id = setInterval(() => setTick((t) => t + 1), 30000); // keep the now-line moving
     return () => clearInterval(id);
   }, []);
+  const [drag, setDrag] = useState(null); // { id, mode, x, y, start, end, tableIdx, newStart, newEnd, newTableIdx, moved }
+  const [notice, setNotice] = useState(null); // { text, undo? }
+  const noticeTimer = useRef(null);
+  function showNotice(n) {
+    clearTimeout(noticeTimer.current);
+    setNotice(n);
+    noticeTimer.current = setTimeout(() => setNotice(null), n.undo ? 8000 : 4000);
+  }
+  useEffect(() => () => clearTimeout(noticeTimer.current), []);
 
   const isToday = date === todayISO();
   const now = new Date();
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
 
+  // The axis covers the day's booking times (plus how long a table is held), stretched to fit any booking outside them.
+  const daySittings = sittingsForDate(sittings, date);
+  const closed = daySittings.length === 0;
   const starts = bookings.map((b) => bookingStartMinutes(b, sittings)).filter((x) => x !== null);
   const ends = bookings.map((b) => bookingEndMinutes(b, sittings)).filter((x) => x !== null);
-  const sittingTimes = sittings.map((s) => timeToMinutes(s.time24));
-  const allPoints = [...starts, ...sittingTimes, ...(isToday ? [nowMinutes] : [])];
-
-  let axisStart = allPoints.length ? Math.min(...allPoints) : 17 * 60;
-  let axisEnd = ends.length ? Math.max(...ends, ...sittingTimes.map((m) => m + DEFAULT_BOOKING_DURATION), ...(isToday ? [nowMinutes] : [])) : 23 * 60;
-  axisStart = Math.floor((axisStart - 30) / 30) * 30;
-  axisEnd = Math.ceil((axisEnd + 30) / 30) * 30;
+  const sittingTimes = daySittings.map((s) => timeToMinutes(s.time24));
+  const lo = [...sittingTimes, ...starts];
+  const hi = [...sittingTimes.map((m) => m + DEFAULT_BOOKING_DURATION), ...ends];
+  let axisStart = lo.length ? Math.min(...lo) : 17 * 60;
+  let axisEnd = hi.length ? Math.max(...hi) : 22 * 60;
+  axisStart = Math.max(0, Math.floor((axisStart - 30) / 30) * 30);
+  axisEnd = Math.min(24 * 60, Math.ceil((axisEnd + 30) / 30) * 30);
   const totalWidth = Math.max(200, (axisEnd - axisStart) * PX_PER_MIN);
   const nowLineLeft = isToday && nowMinutes >= axisStart && nowMinutes <= axisEnd ? (nowMinutes - axisStart) * PX_PER_MIN : null;
 
@@ -3545,42 +3586,113 @@ function TimelineDay({ bookings, tables, sittings, date, onEditBooking }) {
   }
 
   const sortedTables = sortByPriority(tables);
+  const snap = (m) => Math.round(m / step) * step;
+
+  // What the booking would look like if dropped where the pointer is now.
+  function preview(d, ev) {
+    const dMin = (ev.clientX - d.x) / PX_PER_MIN;
+    let newStart = d.start;
+    let newEnd = d.end;
+    let newTableIdx = d.tableIdx;
+    if (d.mode === "move") {
+      newStart = snap(d.start + dMin);
+      newEnd = newStart + (d.end - d.start);
+      newTableIdx = Math.min(sortedTables.length - 1, Math.max(0, d.tableIdx + Math.round((ev.clientY - d.y) / ROW_H)));
+    } else if (d.mode === "right") {
+      newEnd = Math.max(d.start + step, snap(d.end + dMin));
+    } else {
+      newStart = Math.min(d.end - step, snap(d.start + dMin));
+    }
+    newStart = Math.max(0, newStart);
+    newEnd = Math.min(24 * 60, newEnd);
+    const moved = Math.abs(ev.clientX - d.x) > 4 || Math.abs(ev.clientY - d.y) > 4;
+    return { ...d, newStart, newEnd, newTableIdx, moved };
+  }
+
+  function startDrag(ev, b, start, end, tableIdx) {
+    if (ev.button !== undefined && ev.button !== 0) return;
+    const rect = ev.currentTarget.getBoundingClientRect();
+    const offset = ev.clientX - rect.left;
+    const mode = rect.width > 3 * EDGE && offset <= EDGE ? "left" : rect.width > 3 * EDGE && offset >= rect.width - EDGE ? "right" : "move";
+    ev.currentTarget.setPointerCapture?.(ev.pointerId);
+    setDrag({ id: b.id, mode, x: ev.clientX, y: ev.clientY, start, end, tableIdx, newStart: start, newEnd: end, newTableIdx: tableIdx, moved: false });
+  }
+
+  function finishDrag(ev, b) {
+    if (!drag || drag.id !== b.id) return;
+    const d = preview(drag, ev);
+    setDrag(null);
+    if (!d.moved) {
+      onEditBooking(b.id);
+      return;
+    }
+    const table = sortedTables[d.newTableIdx];
+    if (d.newStart === d.start && d.newEnd === d.end && d.newTableIdx === d.tableIdx) return;
+    if (!tableFitsParty(table, b.partySize)) {
+      showNotice({ text: `${table.label} doesn't take a party of ${b.partySize}, so the booking stayed where it was.` });
+      return;
+    }
+    const clash = bookings.find((o) => {
+      if (o.id === b.id || o.tableId !== table.id) return false;
+      const os = bookingStartMinutes(o, sittings);
+      const oe = bookingEndMinutes(o, sittings);
+      return os !== null && d.newStart < oe && os < d.newEnd;
+    });
+    if (clash) {
+      showNotice({ text: `That overlaps ${clash.name}'s booking on ${table.label}, so it stayed where it was.` });
+      return;
+    }
+    const time24 = minutesToTime24(d.newStart);
+    const matching = daySittings.find((s) => s.time24 === time24);
+    const before = { tableId: b.tableId, sitting: b.sitting, customTime24: b.customTime24 || null, durationMinutes: b.durationMinutes || DEFAULT_BOOKING_DURATION };
+    const patch = {
+      tableId: table.id,
+      sitting: matching ? matching.id : null,
+      customTime24: matching ? null : time24,
+      durationMinutes: d.newEnd - d.newStart,
+    };
+    onChangeBooking(b.id, patch);
+    const what = d.mode === "move" ? `Moved ${b.name} to ${formatTime12(time24)}, ${table.label}` : `${b.name}: ${formatTime12(time24)} to ${formatTime12(minutesToTime24(d.newEnd))}`;
+    showNotice({ text: what, undo: () => onChangeBooking(b.id, before) });
+  }
 
   return (
     <div style={{ padding: "0 28px 40px" }}>
+      {closed && (
+        <div style={{ fontSize: 13, color: "var(--text-dim)", marginBottom: 10 }}>
+          Closed on this day (no booking times).{bookings.length ? " Bookings already made are still shown." : ""}
+        </div>
+      )}
+      {notice && (
+        <div
+          role="status"
+          style={{ position: "fixed", left: "50%", bottom: 28, transform: "translateX(-50%)", zIndex: 70, background: "var(--panel-raised)", border: "1px solid var(--border)", borderRadius: 10, padding: "10px 14px", display: "flex", alignItems: "center", gap: 14, fontSize: 13, boxShadow: "0 8px 30px rgba(0,0,0,0.45)", maxWidth: "calc(100vw - 40px)" }}
+        >
+          <span>{notice.text}</span>
+          {notice.undo && (
+            <button
+              onClick={() => {
+                notice.undo();
+                setNotice(null);
+              }}
+              style={{ background: "none", border: "none", color: "var(--accent)", fontWeight: 700, cursor: "pointer", fontSize: 13, fontFamily: "inherit", padding: 0 }}
+            >
+              Undo
+            </button>
+          )}
+        </div>
+      )}
       <div style={{ background: "var(--panel)", border: "1px solid var(--border)", borderRadius: 14, overflow: "hidden" }}>
         {sortedTables.length === 0 ? (
           <div style={{ padding: 24, fontSize: 13, color: "var(--text-faint)" }}>No tables set up yet — add some in the Floor Plan Builder.</div>
         ) : (
           <div style={{ maxHeight: "65vh", overflow: "auto" }}>
-            <div style={{ width: LABEL_W + totalWidth, position: "relative" }}>
+            <div style={{ width: LABEL_W + totalWidth, position: "relative", userSelect: drag ? "none" : undefined }}>
               {nowLineLeft !== null && (
-                <div
-                  style={{
-                    position: "absolute",
-                    left: LABEL_W + nowLineLeft,
-                    top: 0,
-                    bottom: 0,
-                    width: 2,
-                    background: "var(--danger)",
-                    zIndex: 5,
-                    pointerEvents: "none",
-                  }}
-                >
+                <div style={{ position: "absolute", left: LABEL_W + nowLineLeft, top: 0, bottom: 0, width: 2, background: "var(--danger)", zIndex: 5, pointerEvents: "none" }}>
                   <div
                     className="wv-mono"
-                    style={{
-                      position: "sticky",
-                      top: 0,
-                      transform: "translateX(-50%)",
-                      background: "var(--danger)",
-                      color: "#fff",
-                      fontSize: 10,
-                      fontWeight: 700,
-                      padding: "2px 6px",
-                      borderRadius: 4,
-                      whiteSpace: "nowrap",
-                    }}
+                    style={{ position: "sticky", top: 0, transform: "translateX(-50%)", background: "var(--danger)", color: "#fff", fontSize: 10, fontWeight: 700, padding: "2px 6px", borderRadius: 4, whiteSpace: "nowrap" }}
                   >
                     NOW {formatTime12(minutesToTime24(nowMinutes))}
                   </div>
@@ -3594,18 +3706,7 @@ function TimelineDay({ bookings, tables, sittings, date, onEditBooking }) {
                     <div
                       key={h.minutes}
                       className="wv-mono"
-                      style={{
-                        position: "absolute",
-                        left: (h.minutes - axisStart) * PX_PER_MIN,
-                        top: 0,
-                        height: "100%",
-                        display: "flex",
-                        alignItems: "center",
-                        fontSize: 11,
-                        color: "var(--text-dim)",
-                        borderLeft: "1px solid var(--border)",
-                        paddingLeft: 6,
-                      }}
+                      style={{ position: "absolute", left: (h.minutes - axisStart) * PX_PER_MIN, top: 0, height: "100%", display: "flex", alignItems: "center", fontSize: 11, color: "var(--text-dim)", borderLeft: "1px solid var(--border)", paddingLeft: 6 }}
                     >
                       {h.label}
                     </div>
@@ -3614,49 +3715,52 @@ function TimelineDay({ bookings, tables, sittings, date, onEditBooking }) {
               </div>
 
               {/* Table rows */}
-              {sortedTables.map((t) => {
+              {sortedTables.map((t, tableIdx) => {
                 const rowBookings = bookings
                   .filter((b) => b.tableId === t.id)
                   .map((b) => ({ b, start: bookingStartMinutes(b, sittings), end: bookingEndMinutes(b, sittings) }))
                   .filter((x) => x.start !== null);
+                const dropHere = drag && drag.moved && drag.mode === "move" && drag.newTableIdx === tableIdx && drag.tableIdx !== tableIdx;
                 return (
                   <div key={t.id} style={{ display: "flex", borderBottom: "1px solid var(--border)" }}>
                     <div
-                      style={{
-                        width: LABEL_W,
-                        flexShrink: 0,
-                        position: "sticky",
-                        left: 0,
-                        zIndex: 2,
-                        background: "var(--panel)",
-                        borderRight: "1px solid var(--border)",
-                        padding: "8px 12px",
-                        display: "flex",
-                        flexDirection: "column",
-                        justifyContent: "center",
-                      }}
+                      style={{ width: LABEL_W, flexShrink: 0, position: "sticky", left: 0, zIndex: 2, background: "var(--panel)", borderRight: "1px solid var(--border)", padding: "8px 12px", display: "flex", flexDirection: "column", justifyContent: "center" }}
                     >
                       <div style={{ fontSize: 12, fontWeight: 700 }}>{t.label}</div>
                       <div style={{ fontSize: 10, color: "var(--text-dim)" }}>{t.seats} seats</div>
                     </div>
-                    <div style={{ position: "relative", width: totalWidth, height: ROW_H, background: "var(--bg)" }}>
+                    <div style={{ position: "relative", width: totalWidth, height: ROW_H, background: dropHere ? "var(--panel-raised)" : "var(--bg)" }}>
                       {hourMarks.map((h) => (
                         <div key={h.minutes} style={{ position: "absolute", left: (h.minutes - axisStart) * PX_PER_MIN, top: 0, bottom: 0, borderLeft: "1px solid var(--border)", opacity: 0.5 }} />
                       ))}
                       {rowBookings.map(({ b, start, end }) => {
-                        const left = (start - axisStart) * PX_PER_MIN;
-                        const width = Math.max(50, (end - start) * PX_PER_MIN);
+                        const live = drag && drag.id === b.id && drag.moved ? drag : null;
+                        const s0 = live ? live.newStart : start;
+                        const e0 = live ? live.newEnd : end;
+                        const left = (s0 - axisStart) * PX_PER_MIN;
+                        const width = Math.max(50, (e0 - s0) * PX_PER_MIN);
+                        const yShift = live && live.mode === "move" ? (live.newTableIdx - tableIdx) * ROW_H : 0;
                         const barBg = b.depositRequired && !b.depositPaid ? "var(--warning)" : "var(--accent)";
                         const canShowDetail = width >= 130;
+                        const label = `${formatTime12(minutesToTime24(s0))} – ${formatTime12(minutesToTime24(e0))}`;
                         return (
                           <div
                             key={b.id}
-                            onClick={() => onEditBooking(b.id)}
-                            title={`${b.name} · ${b.partySize} guests · ${bookingTimeRangeLabel(b, sittings)} — click to edit`}
+                            onPointerDown={(ev) => startDrag(ev, b, start, end, tableIdx)}
+                            onPointerMove={(ev) => drag && drag.id === b.id && setDrag(preview(drag, ev))}
+                            onPointerUp={(ev) => finishDrag(ev, b)}
+                            onPointerCancel={() => setDrag(null)}
+                            onMouseMove={(ev) => {
+                              if (drag) return;
+                              const r = ev.currentTarget.getBoundingClientRect();
+                              const o = ev.clientX - r.left;
+                              ev.currentTarget.style.cursor = r.width > 3 * EDGE && (o <= EDGE || o >= r.width - EDGE) ? "ew-resize" : "grab";
+                            }}
+                            title={`${b.name} · ${b.partySize} guests · ${bookingTimeRangeLabel(b, sittings)}. Click to edit, drag to move, drag an edge to change the length.`}
                             style={{
                               position: "absolute",
                               left,
-                              top: 5,
+                              top: 5 + yShift,
                               width,
                               height: ROW_H - 10,
                               background: barBg,
@@ -3664,19 +3768,23 @@ function TimelineDay({ bookings, tables, sittings, date, onEditBooking }) {
                               display: "flex",
                               flexDirection: "column",
                               justifyContent: "center",
-                              padding: "0 8px",
+                              padding: "0 10px",
                               overflow: "hidden",
-                              cursor: "pointer",
-                              boxShadow: "0 1px 4px rgba(0,0,0,0.3)",
+                              cursor: live ? (live.mode === "move" ? "grabbing" : "ew-resize") : "grab",
+                              touchAction: "none",
+                              zIndex: live ? 6 : 1,
+                              opacity: live ? 0.92 : 1,
+                              boxShadow: live ? "0 6px 20px rgba(0,0,0,0.5)" : "0 1px 4px rgba(0,0,0,0.3)",
+                              outline: live ? "2px solid #fff" : "none",
                             }}
                           >
-                            <span className="wv-mono" style={{ fontSize: 11, fontWeight: 700, color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            <span className="wv-mono" style={{ fontSize: 11, fontWeight: 700, color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", pointerEvents: "none" }}>
                               {b.name}
                               {canShowDetail && <OccasionIcons notes={b.notes} size={11} />}
                             </span>
-                            {canShowDetail && (
-                              <span className="wv-mono" style={{ fontSize: 9.5, color: "rgba(255,255,255,0.85)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                                {bookingTimeRangeLabel(b, sittings)} · {b.partySize}p
+                            {(canShowDetail || live) && (
+                              <span className="wv-mono" style={{ fontSize: 9.5, color: "rgba(255,255,255,0.9)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", pointerEvents: "none" }}>
+                                {live ? label : `${bookingTimeRangeLabel(b, sittings)} · ${b.partySize}p`}
                               </span>
                             )}
                           </div>
@@ -3689,6 +3797,9 @@ function TimelineDay({ bookings, tables, sittings, date, onEditBooking }) {
             </div>
           </div>
         )}
+      </div>
+      <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 8 }}>
+        Drag a booking to change its time or table. Drag either end to change how long the table is held. Moves in {step}-minute steps.
       </div>
     </div>
   );

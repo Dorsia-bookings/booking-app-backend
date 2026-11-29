@@ -269,6 +269,7 @@ function AdminApp({ slug }) {
   const [sections, setSectionsState] = useState([{ id: "main", name: "Main" }]);
   const [sittings, setSittingsState] = useState([]);
   const [terms, setTermsState] = useState("");
+  const [timelineStep, setTimelineStepState] = useState(15);
   const [customers, setCustomers] = useState([]);
   const [waitlist, setWaitlist] = useState(null);
 
@@ -294,6 +295,7 @@ function AdminApp({ slug }) {
     setSectionsState(s.restaurant.sections);
     setSittingsState(s.sittings);
     setTermsState(s.restaurant.terms);
+    setTimelineStepState(s.restaurant.timelineStep || 15);
     setCustomers(s.customers);
     floorRef.current = { elements: s.floorElements, roomSize: s.restaurant.roomSize, sections: s.restaurant.sections };
   }, [api]);
@@ -476,6 +478,14 @@ function AdminApp({ slug }) {
     [api, run]
   );
 
+  const setTimelineStep = useCallback(
+    (next) => {
+      setTimelineStepState(next);
+      return run(() => api.put("/admin/settings", { timelineStep: next }));
+    },
+    [api, run]
+  );
+
   const setTerms = useCallback(
     (next) => {
       setTermsState(next);
@@ -560,6 +570,8 @@ function AdminApp({ slug }) {
         setSittings={setSittings}
         terms={terms}
         setTerms={setTerms}
+        timelineStep={timelineStep}
+        setTimelineStep={setTimelineStep}
         sections={sections}
         setSections={setSections}
         addBooking={addBooking}

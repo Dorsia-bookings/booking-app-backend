@@ -37,6 +37,7 @@ router.get("/state", async (req, res) => {
         roomSize: { w: t.room_width_px, h: t.room_height_px },
         depositThreshold: t.deposit_threshold,
         depositPerHead: Number(t.deposit_per_head),
+        timelineStep: t.timeline_step || 15,
         today: todayIn(t.timezone),
       },
       user: { email: req.user.email, role: req.user.role, master: req.user.master },
@@ -63,10 +64,14 @@ router.get("/bookings", async (req, res) => {
 
 // PUT /api/:tenantSlug/admin/settings { terms }
 router.put("/settings", requireOwner, async (req, res) => {
-  const { terms } = req.body || {};
-  if (typeof terms !== "string") return res.status(400).json({ error: "Missing terms" });
+  const { terms, timelineStep } = req.body || {};
+  const STEPS = [5, 10, 15, 30, 60];
+  if (terms === undefined && timelineStep === undefined) return res.status(400).json({ error: "Nothing to save" });
+  if (terms !== undefined && typeof terms !== "string") return res.status(400).json({ error: "Invalid terms" });
+  if (timelineStep !== undefined && !STEPS.includes(Number(timelineStep))) return res.status(400).json({ error: "Choose 5, 10, 15, 30 or 60 minutes." });
   try {
-    await pool.query("UPDATE tenants SET terms = $2 WHERE id = $1", [req.tenant.id, terms.slice(0, 10000)]);
+    if (terms !== undefined) await pool.query("UPDATE tenants SET terms = $2 WHERE id = $1", [req.tenant.id, terms.slice(0, 10000)]);
+    if (timelineStep !== undefined) await pool.query("UPDATE tenants SET timeline_step = $2 WHERE id = $1", [req.tenant.id, Number(timelineStep)]);
     res.json({ ok: true });
   } catch (err) {
     console.error(err);

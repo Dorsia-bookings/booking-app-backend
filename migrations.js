@@ -100,6 +100,14 @@ const STATEMENTS = [
      created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
    )`,
   `CREATE INDEX IF NOT EXISTS idx_site_files_tenant ON site_files(tenant_id, created_at)`,
+
+  // Timeline drag step (minutes). Added once; Don Camillo starts at 30 to match its booking times.
+  `DO $$ BEGIN
+     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'tenants' AND column_name = 'timeline_step') THEN
+       ALTER TABLE tenants ADD COLUMN timeline_step INTEGER NOT NULL DEFAULT 15;
+       UPDATE tenants SET timeline_step = 30 WHERE slug = 'don-camillo';
+     END IF;
+   END $$`,
 ];
 
 async function runMigrations() {
