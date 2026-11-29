@@ -3540,10 +3540,41 @@ function LiveBoard({ bookings, tables, sittings, date, toggleArrival, setArrival
   );
 }
 
+// "Table 3" -> "3", "T10" -> "10"; names without a number are shortened.
+function shortTableLabel(label) {
+  const m = String(label || "").match(/\d+/);
+  if (m) return m[0];
+  const s = String(label || "").replace(/^the\s+/i, "");
+  return s.length > 7 ? s.slice(0, 6) + "…" : s;
+}
+
+const PeopleIcon = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <circle cx="9" cy="8" r="3.2" />
+    <path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" />
+    <circle cx="17" cy="9" r="2.6" />
+    <path d="M16 14.2c2.8.4 5 2.8 5 5.8" />
+  </svg>
+);
+const TableIcon = ({ size = 14 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <path d="M3 9h18M5 9v10M19 9v10M8 9v5h8V9" />
+  </svg>
+);
+
 function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBooking, onChangeBooking }) {
-  const PX_PER_MIN = 2.2;
   const ROW_H = 48;
-  const LABEL_W = 140;
+  const LABEL_W = 76;
+  const [hoverId, setHoverId] = useState(null);
+  const areaRef = useRef(null);
+  const [areaW, setAreaW] = useState(1000);
+  useEffect(() => {
+    const el = areaRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setAreaW(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const EDGE = 9; // px at each end of a booking that stretches it instead of moving it
 
   const [, setTick] = useState(0);
@@ -3577,6 +3608,8 @@ function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBookin
   let axisEnd = hi.length ? Math.max(...hi) : 22 * 60;
   axisStart = Math.max(0, Math.floor((axisStart - 30) / 30) * 30);
   axisEnd = Math.min(24 * 60, Math.ceil((axisEnd + 30) / 30) * 30);
+  // Stretch to fill the space; below a readable size the timeline scrolls sideways instead.
+  const PX_PER_MIN = Math.max(1.6, (areaW - LABEL_W - 2) / Math.max(60, axisEnd - axisStart));
   const totalWidth = Math.max(200, (axisEnd - axisStart) * PX_PER_MIN);
   const nowLineLeft = isToday && nowMinutes >= axisStart && nowMinutes <= axisEnd ? (nowMinutes - axisStart) * PX_PER_MIN : null;
 
@@ -3682,7 +3715,9 @@ function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBookin
           )}
         </div>
       )}
-      <div style={{ background: "var(--panel)", border: "1px solid var(--border)", borderRadius: 14, overflow: "hidden" }}>
+      <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "stretch" }}>
+      <DayBookingsPanel bookings={bookings} sittings={sittings} tables={tables} hoverId={hoverId} setHoverId={setHoverId} onEditBooking={onEditBooking} />
+      <div ref={areaRef} style={{ flex: "1 1 520px", minWidth: 0, background: "var(--panel)", border: "1px solid var(--border)", borderRadius: 14, overflow: "hidden" }}>
         {sortedTables.length === 0 ? (
           <div style={{ padding: 24, fontSize: 13, color: "var(--text-faint)" }}>No tables set up yet — add some in the Floor Plan Builder.</div>
         ) : (
@@ -3726,8 +3761,10 @@ function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBookin
                     <div
                       style={{ width: LABEL_W, flexShrink: 0, position: "sticky", left: 0, zIndex: 2, background: "var(--panel)", borderRight: "1px solid var(--border)", padding: "8px 12px", display: "flex", flexDirection: "column", justifyContent: "center" }}
                     >
-                      <div style={{ fontSize: 12, fontWeight: 700 }}>{t.label}</div>
-                      <div style={{ fontSize: 10, color: "var(--text-dim)" }}>{t.seats} seats</div>
+                      <div title={`${t.label} · ${t.seats} seats`} style={{ display: "flex", alignItems: "baseline", gap: 6, whiteSpace: "nowrap" }}>
+                        <span style={{ fontSize: 14, fontWeight: 700 }}>{shortTableLabel(t.label)}</span>
+                        <span className="wv-mono" style={{ fontSize: 10, color: "var(--text-dim)" }}>C{t.seats}</span>
+                      </div>
                     </div>
                     <div style={{ position: "relative", width: totalWidth, height: ROW_H, background: dropHere ? "var(--panel-raised)" : "var(--bg)" }}>
                       {hourMarks.map((h) => (
@@ -3750,6 +3787,8 @@ function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBookin
                             onPointerMove={(ev) => drag && drag.id === b.id && setDrag(preview(drag, ev))}
                             onPointerUp={(ev) => finishDrag(ev, b)}
                             onPointerCancel={() => setDrag(null)}
+                            onMouseEnter={() => setHoverId(b.id)}
+                            onMouseLeave={() => setHoverId(null)}
                             onMouseMove={(ev) => {
                               if (drag) return;
                               const r = ev.currentTarget.getBoundingClientRect();
@@ -3775,7 +3814,7 @@ function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBookin
                               zIndex: live ? 6 : 1,
                               opacity: live ? 0.92 : 1,
                               boxShadow: live ? "0 6px 20px rgba(0,0,0,0.5)" : "0 1px 4px rgba(0,0,0,0.3)",
-                              outline: live ? "2px solid #fff" : "none",
+                              outline: live || hoverId === b.id ? "2px solid #fff" : "none",
                             }}
                           >
                             <span className="wv-mono" style={{ fontSize: 11, fontWeight: 700, color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", pointerEvents: "none" }}>
@@ -3798,8 +3837,61 @@ function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBookin
           </div>
         )}
       </div>
+      </div>
       <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 8 }}>
         Drag a booking to change its time or table. Drag either end to change how long the table is held. Moves in {step}-minute steps.
+      </div>
+    </div>
+  );
+}
+
+// The day's bookings in time order, beside the timeline.
+function DayBookingsPanel({ bookings, sittings, tables, hoverId, setHoverId, onEditBooking }) {
+  const rows = bookings
+    .map((b) => ({ b, start: bookingStartMinutes(b, sittings), end: bookingEndMinutes(b, sittings) }))
+    .filter((x) => x.start !== null)
+    .sort((a, b) => a.start - b.start || a.b.name.localeCompare(b.b.name));
+  const tableById = Object.fromEntries(tables.map((t) => [t.id, t]));
+  // "5:30 – 7:00pm", or "11:30am – 1:00pm" when it crosses midday
+  const range = (s, e) => {
+    const a = formatTime12(minutesToTime24(s)).toLowerCase();
+    const z = formatTime12(minutesToTime24(e)).toLowerCase().replace(" ", "");
+    return a.slice(-2) === z.slice(-2) ? `${a.slice(0, -3)} – ${z}` : `${a.replace(" ", "")} – ${z}`;
+  };
+  return (
+    <div style={{ flex: "0 0 280px", maxWidth: "100%", background: "var(--panel)", border: "1px solid var(--border)", borderRadius: 14, overflow: "hidden", display: "flex", flexDirection: "column", maxHeight: "calc(65vh + 2px)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 14px", height: 33, borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
+        <span style={{ flex: 1, fontSize: 11, fontWeight: 700, color: "var(--text-dim)", letterSpacing: "0.05em" }}>BOOKINGS ({rows.length})</span>
+        <span title="Guests" aria-label="Guests" style={{ width: 30, display: "flex", justifyContent: "center", color: "var(--text-dim)" }}>
+          <PeopleIcon />
+        </span>
+        <span title="Table" aria-label="Table" style={{ width: 34, display: "flex", justifyContent: "center", color: "var(--text-dim)" }}>
+          <TableIcon />
+        </span>
+      </div>
+      <div style={{ overflowY: "auto", flex: 1 }}>
+        {rows.length === 0 && <div style={{ padding: 16, fontSize: 13, color: "var(--text-faint)" }}>No bookings on this day.</div>}
+        {rows.map(({ b, start, end }) => {
+          const t = tableById[b.tableId];
+          const unpaid = b.depositRequired && !b.depositPaid;
+          return (
+            <button
+              key={b.id}
+              type="button"
+              onClick={() => onEditBooking(b.id)}
+              onMouseEnter={() => setHoverId(b.id)}
+              onMouseLeave={() => setHoverId(null)}
+              style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "9px 14px", background: hoverId === b.id ? "var(--panel-raised)" : "transparent", border: "none", borderBottom: "1px solid var(--border)", color: "var(--text)", textAlign: "left", cursor: "pointer", fontFamily: "inherit" }}
+            >
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span className="wv-mono" style={{ display: "block", fontSize: 12, fontWeight: 700, color: unpaid ? "var(--warning)" : "var(--text)" }}>{range(start, end)}</span>
+                <span style={{ display: "block", fontSize: 12, color: "var(--text-dim)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{b.name}</span>
+              </span>
+              <span className="wv-mono" style={{ width: 30, textAlign: "center", fontSize: 13, fontWeight: 700 }}>{b.partySize}</span>
+              <span className="wv-mono" style={{ width: 34, textAlign: "center", fontSize: 13, fontWeight: 700, color: t ? "var(--text)" : "var(--danger)" }}>{t ? shortTableLabel(t.label) : "–"}</span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );
