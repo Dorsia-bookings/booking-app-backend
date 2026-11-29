@@ -3613,9 +3613,13 @@ function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBookin
   const totalWidth = Math.max(200, (axisEnd - axisStart) * PX_PER_MIN);
   const nowLineLeft = isToday && nowMinutes >= axisStart && nowMinutes <= axisEnd ? (nowMinutes - axisStart) * PX_PER_MIN : null;
 
+  // A mark every half hour: hours as "6pm", half hours as "6:30".
   const hourMarks = [];
-  for (let m = Math.ceil(axisStart / 60) * 60; m <= axisEnd; m += 60) {
-    hourMarks.push({ minutes: m, label: formatTime12(minutesToTime24(m)) });
+  for (let m = Math.ceil(axisStart / 30) * 30; m <= axisEnd; m += 30) {
+    const h12 = (Math.floor(m / 60) % 12) || 12;
+    const isHour = m % 60 === 0;
+    const label = isHour ? `${h12}${Math.floor(m / 60) % 24 >= 12 ? "pm" : "am"}` : `${h12}:30`;
+    hourMarks.push({ minutes: m, label, isHour });
   }
 
   const sortedTables = sortByPriority(tables);
@@ -3741,7 +3745,7 @@ function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBookin
                     <div
                       key={h.minutes}
                       className="wv-mono"
-                      style={{ position: "absolute", left: (h.minutes - axisStart) * PX_PER_MIN, top: 0, height: "100%", display: "flex", alignItems: "center", fontSize: 11, color: "var(--text-dim)", borderLeft: "1px solid var(--border)", paddingLeft: 6 }}
+                      style={{ position: "absolute", left: (h.minutes - axisStart) * PX_PER_MIN, top: 0, height: "100%", display: "flex", alignItems: "center", fontSize: 11, fontWeight: h.isHour ? 700 : 400, color: h.isHour ? "var(--text)" : "var(--text-faint)", borderLeft: h.isHour ? "1px solid var(--border)" : "1px dashed var(--border)", paddingLeft: 5, whiteSpace: "nowrap" }}
                     >
                       {h.label}
                     </div>
@@ -3768,7 +3772,7 @@ function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBookin
                     </div>
                     <div style={{ position: "relative", width: totalWidth, height: ROW_H, background: dropHere ? "var(--panel-raised)" : "var(--bg)" }}>
                       {hourMarks.map((h) => (
-                        <div key={h.minutes} style={{ position: "absolute", left: (h.minutes - axisStart) * PX_PER_MIN, top: 0, bottom: 0, borderLeft: "1px solid var(--border)", opacity: 0.5 }} />
+                        <div key={h.minutes} style={{ position: "absolute", left: (h.minutes - axisStart) * PX_PER_MIN, top: 0, bottom: 0, borderLeft: h.isHour ? "1px solid var(--border)" : "1px dashed var(--border)", opacity: h.isHour ? 0.6 : 0.35 }} />
                       ))}
                       {rowBookings.map(({ b, start, end }) => {
                         const live = drag && drag.id === b.id && drag.moved ? drag : null;
