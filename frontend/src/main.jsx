@@ -508,6 +508,7 @@ function AdminApp({ slug }) {
         label="DORSIA · RESTAURANT DASHBOARD"
         paths={{ status: "/auth/status", login: "/auth/login", setup: "/auth/setup" }}
         setupHint={`First-time setup for "${slug}": this creates the owner login. Enter the setup key from Render's environment settings.`}
+        forgotHint="Ask the restaurant's owner to set a new password for you in Team on the dashboard. Owners who are locked out can ask Dorsia to reset it."
         onLoggedIn={setToken}
       />
     );

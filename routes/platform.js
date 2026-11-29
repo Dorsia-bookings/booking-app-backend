@@ -94,6 +94,36 @@ router.post("/login", async (req, res) => {
   }
 });
 
+// POST /api/platform/recover { setupKey, email, password } — forgot password.
+// The recovery key is the SETUP_KEY phrase saved in Render, so only someone with Render access can use it.
+router.post("/recover", async (req, res) => {
+  if (!process.env.JWT_SECRET) return noSecret(res);
+  if (!process.env.SETUP_KEY) return res.status(403).json({ error: "Password recovery is switched off (no SETUP_KEY in Render)." });
+  const key = `${req.ip}:recover`;
+  if (tooManyAttempts(key)) return res.status(429).json({ error: "Too many attempts. Try again in 15 minutes." });
+  if (!safeEqual(String(req.body?.setupKey || "").trim(), process.env.SETUP_KEY.trim())) {
+    recordFailure(key);
+    return res.status(403).json({ error: "That recovery key isn't right. It's the SETUP_KEY value in Render, under Environment." });
+  }
+  const problem = passwordProblem(req.body?.password);
+  if (problem) return res.status(400).json({ error: problem });
+  try {
+    const r = await pool.query("UPDATE platform_admins SET password_hash = $2 WHERE email = $1 RETURNING *", [
+      cleanEmail(req.body?.email),
+      await hashPassword(req.body.password),
+    ]);
+    if (!r.rows.length) {
+      recordFailure(key);
+      return res.status(404).json({ error: "There's no master login with that email." });
+    }
+    clearFailures(key);
+    res.json({ token: issuePlatformToken(r.rows[0]), email: r.rows[0].email, role: "master" });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Could not reset the password" });
+  }
+});
+
 // GET /api/platform/restaurants — every restaurant on Dorsia
 router.get("/restaurants", requirePlatform, async (req, res) => {
   try {

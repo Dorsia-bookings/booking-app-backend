@@ -39,9 +39,55 @@ export function DarkPage({ children }) {
   );
 }
 
+/* ---------- Password box with show/hide and a Caps Lock warning ---------- */
+
+export function PasswordInput({ value, onChange, placeholder, autoComplete, required, style }) {
+  const [show, setShow] = useState(false);
+  const [caps, setCaps] = useState(false);
+  const checkCaps = (e) => {
+    if (e.getModifierState) setCaps(e.getModifierState("CapsLock"));
+  };
+  const base = style || darkInput;
+  return (
+    <div style={{ marginBottom: base.marginBottom ?? 12 }}>
+      <div style={{ position: "relative" }}>
+        <input
+          type={show ? "text" : "password"}
+          placeholder={placeholder}
+          value={value}
+          onChange={onChange}
+          onKeyDown={checkCaps}
+          onKeyUp={checkCaps}
+          onBlur={() => setCaps(false)}
+          autoComplete={autoComplete}
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          required={required}
+          style={{ ...base, marginBottom: 0, paddingRight: 48 }}
+        />
+        <button
+          type="button"
+          onClick={() => setShow((v) => !v)}
+          aria-label={show ? "Hide password" : "Show password"}
+          title={show ? "Hide password" : "Show password"}
+          style={{ position: "absolute", right: 2, top: "50%", transform: "translateY(-50%)", width: 44, height: 40, background: "none", border: "none", color: "#98989D", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+            <circle cx="12" cy="12" r="3" />
+            {show && <path d="M3 3l18 18" />}
+          </svg>
+        </button>
+      </div>
+      {caps && <div style={{ fontSize: 12, color: "#FF9F0A", marginTop: 6 }}>Caps Lock is on</div>}
+    </div>
+  );
+}
+
 /* ---------- Login / first-time setup (restaurant or master) ---------- */
 
-export function Login({ api, label, paths, onLoggedIn, setupHint }) {
+export function Login({ api, label, paths, onLoggedIn, setupHint, forgotHint }) {
   const [status, setStatus] = useState(null);
   const [mode, setMode] = useState("login");
   const [email, setEmail] = useState("");
@@ -49,6 +95,7 @@ export function Login({ api, label, paths, onLoggedIn, setupHint }) {
   const [setupKey, setSetupKey] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showForgot, setShowForgot] = useState(false);
 
   useEffect(() => {
     api
@@ -68,6 +115,8 @@ export function Login({ api, label, paths, onLoggedIn, setupHint }) {
       const res =
         mode === "setup"
           ? await api.post(paths.setup, { setupKey, email, password })
+          : mode === "recover"
+          ? await api.post(paths.recover, { setupKey, email, password })
           : await api.post(paths.login, { email, password });
       onLoggedIn(res.token);
     } catch (err) {
@@ -81,31 +130,61 @@ export function Login({ api, label, paths, onLoggedIn, setupHint }) {
     <DarkPage>
       <form onSubmit={submit} style={{ width: 340 }}>
         <div style={{ fontSize: 11, letterSpacing: "0.2em", color: "#636366", marginBottom: 6 }}>{label}</div>
-        <h1 style={{ fontSize: 24, fontWeight: 800, margin: "0 0 20px" }}>{mode === "setup" ? "Create the first login" : "Log in"}</h1>
-        {mode === "setup" && (
+        <h1 style={{ fontSize: 24, fontWeight: 800, margin: "0 0 20px" }}>
+          {mode === "setup" ? "Create the first login" : mode === "recover" ? "Reset your password" : "Log in"}
+        </h1>
+        {(mode === "setup" || mode === "recover") && (
           <>
-            <div style={{ fontSize: 12, color: "#98989D", marginBottom: 12, lineHeight: 1.5 }}>{setupHint}</div>
-            <input placeholder="Setup key" value={setupKey} onChange={(e) => setSetupKey(e.target.value)} style={darkInput} autoComplete="off" />
+            <div style={{ fontSize: 12, color: "#98989D", marginBottom: 12, lineHeight: 1.5 }}>
+              {mode === "setup"
+                ? setupHint
+                : "Enter your recovery key: the SETUP_KEY value in Render (booking-app-backend, Environment). Then choose a new password."}
+            </div>
+            <PasswordInput placeholder={mode === "setup" ? "Setup key" : "Recovery key"} value={setupKey} onChange={(e) => setSetupKey(e.target.value)} autoComplete="off" required />
           </>
         )}
         <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} style={darkInput} autoComplete="username" required />
-        <input
-          type="password"
-          placeholder={mode === "setup" ? "Choose a password (10+ characters)" : "Password"}
+        <PasswordInput
+          placeholder={mode === "login" ? "Password" : mode === "recover" ? "New password (10+ characters)" : "Choose a password (10+ characters)"}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          style={darkInput}
-          autoComplete={mode === "setup" ? "new-password" : "current-password"}
+          autoComplete={mode === "login" ? "current-password" : "new-password"}
           required
         />
         {error && <div style={{ fontSize: 13, color: "#FF453A", marginBottom: 12 }}>{error}</div>}
         <button type="submit" disabled={busy || !status} style={{ ...darkButton, opacity: busy ? 0.6 : 1 }}>
-          {busy ? "Please wait..." : mode === "setup" ? "Create login" : "Log in"}
+          {busy ? "Please wait..." : mode === "setup" ? "Create login" : mode === "recover" ? "Set new password and log in" : "Log in"}
         </button>
-        {status && !status.hasOwner && status.setupEnabled && (
+        {status && !status.hasOwner && status.setupEnabled && mode !== "recover" && (
           <button type="button" onClick={() => setMode(mode === "setup" ? "login" : "setup")} style={{ ...linkButton, marginTop: 14 }}>
             {mode === "setup" ? "I already have a login" : "First time? Create the first login"}
           </button>
+        )}
+        {mode !== "setup" && (
+          <div style={{ marginTop: 14 }}>
+            {paths.recover ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setError("");
+                  setPassword("");
+                  setMode(mode === "recover" ? "login" : "recover");
+                }}
+                style={linkButton}
+              >
+                {mode === "recover" ? "Back to log in" : "Forgot password?"}
+              </button>
+            ) : (
+              forgotHint && (
+                <>
+                  <button type="button" onClick={() => setShowForgot((v) => !v)} style={linkButton}>
+                    Forgot password?
+                  </button>
+                  {showForgot && <div style={{ fontSize: 12, color: "#98989D", marginTop: 8, lineHeight: 1.5 }}>{forgotHint}</div>}
+                </>
+              )
+            )}
+          </div>
         )}
       </form>
     </DarkPage>
@@ -185,9 +264,9 @@ export function PasswordModal({ api, path, onClose }) {
         </>
       ) : (
         <form onSubmit={submit}>
-          <input type="password" placeholder="Current password" value={current} onChange={(e) => setCurrent(e.target.value)} style={darkInput} autoComplete="current-password" required />
-          <input type="password" placeholder="New password (10+ characters)" value={next} onChange={(e) => setNext(e.target.value)} style={darkInput} autoComplete="new-password" required />
-          <input type="password" placeholder="New password again" value={again} onChange={(e) => setAgain(e.target.value)} style={darkInput} autoComplete="new-password" required />
+          <PasswordInput placeholder="Current password" value={current} onChange={(e) => setCurrent(e.target.value)} autoComplete="current-password" required />
+          <PasswordInput placeholder="New password (10+ characters)" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" required />
+          <PasswordInput placeholder="New password again" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" required />
           {error && <div style={{ fontSize: 13, color: "#FF453A", marginBottom: 12 }}>{error}</div>}
           <button type="submit" disabled={busy} style={{ ...darkButton, opacity: busy ? 0.6 : 1 }}>
             {busy ? "Saving..." : "Change password"}
@@ -249,6 +328,22 @@ export function TeamModal({ api, currentEmail, onClose }) {
     }
   }
 
+  const [resetFor, setResetFor] = useState(null);
+  const [resetPw, setResetPw] = useState("");
+  async function resetPassword(e) {
+    e.preventDefault();
+    setError("");
+    setAdded("");
+    try {
+      await api.post(`/team/${resetFor.id}/password`, { password: resetPw });
+      setAdded(`New password set for ${resetFor.email}. Give it to them; they can change it after logging in.`);
+      setResetFor(null);
+      setResetPw("");
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function remove(person) {
     if (!window.confirm(`Remove ${person.email}? They won't be able to log in any more.`)) return;
     setError("");
@@ -282,6 +377,9 @@ export function TeamModal({ api, currentEmail, onClose }) {
                 <option value="owner">Owner</option>
                 <option value="staff">Staff</option>
               </select>
+              <button onClick={() => { setResetFor(p); setResetPw(""); }} style={linkButton}>
+                Reset password
+              </button>
               {p.email !== currentEmail && (
                 <button onClick={() => remove(p)} style={{ ...linkButton, color: "#FF453A" }}>
                   Remove
@@ -291,10 +389,23 @@ export function TeamModal({ api, currentEmail, onClose }) {
           ))}
       </div>
 
+      {resetFor && (
+        <form onSubmit={resetPassword} style={{ background: "#2C2C2E", border: "1px solid #38383A", borderRadius: 10, padding: 14, marginBottom: 18 }}>
+          <div style={{ fontSize: 13, marginBottom: 10 }}>
+            New password for <strong>{resetFor.email}</strong>
+          </div>
+          <PasswordInput placeholder="New password (10+ characters)" value={resetPw} onChange={(e) => setResetPw(e.target.value)} autoComplete="new-password" required />
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="submit" style={{ ...darkButton, width: "auto", padding: "9px 16px" }}>Set password</button>
+            <button type="button" onClick={() => setResetFor(null)} style={{ ...darkButton, width: "auto", padding: "9px 16px", background: "#3A3A3C" }}>Cancel</button>
+          </div>
+        </form>
+      )}
+
       <div style={{ fontSize: 12, fontWeight: 700, color: "#98989D", marginBottom: 8 }}>ADD SOMEONE</div>
       <form onSubmit={add}>
         <input type="email" placeholder="Their email" value={email} onChange={(e) => setEmail(e.target.value)} style={darkInput} autoComplete="off" required />
-        <input type="text" placeholder="Starting password (10+ characters)" value={password} onChange={(e) => setPassword(e.target.value)} style={darkInput} autoComplete="off" required />
+        <PasswordInput placeholder="Starting password (10+ characters)" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required />
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 12 }}>
           <span style={{ fontSize: 12, color: "#98989D" }}>Role:</span>
           <select value={role} onChange={(e) => setRole(e.target.value)} style={selectStyle}>
@@ -407,7 +518,7 @@ export function PlatformApp() {
       <Login
         api={api}
         label="DORSIA · MASTER LOGIN"
-        paths={{ status: "/status", login: "/login", setup: "/setup" }}
+        paths={{ status: "/status", login: "/login", setup: "/setup", recover: "/recover" }}
         setupHint="First-time setup of the Dorsia master login. Enter the setup key from Render's environment settings."
         onLoggedIn={setToken}
       />

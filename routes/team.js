@@ -48,6 +48,25 @@ router.post("/", async (req, res) => {
   }
 });
 
+// POST /api/:tenantSlug/team/:id/password { password } — an owner sets a new password for someone on the team.
+router.post("/:id/password", async (req, res) => {
+  if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) return res.status(404).json({ error: "That person wasn't found." });
+  const problem = passwordProblem(req.body?.password);
+  if (problem) return res.status(400).json({ error: problem });
+  try {
+    const r = await pool.query("UPDATE staff_users SET password_hash = $3 WHERE id = $1 AND tenant_id = $2 RETURNING *", [
+      req.params.id,
+      req.tenant.id,
+      await hashPassword(req.body.password),
+    ]);
+    if (!r.rows.length) return res.status(404).json({ error: "That person wasn't found." });
+    res.json(out(r.rows[0]));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Could not reset the password" });
+  }
+});
+
 // PATCH /api/:tenantSlug/team/:id { role }
 router.patch("/:id", async (req, res) => {
   const role = req.body?.role;
