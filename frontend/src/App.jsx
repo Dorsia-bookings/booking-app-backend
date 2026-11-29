@@ -3566,14 +3566,30 @@ function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBookin
   const ROW_H = 48;
   const LABEL_W = 76;
   const [hoverId, setHoverId] = useState(null);
-  const areaRef = useRef(null);
+  // Width inside the scroll area (excludes its scrollbar), so the timeline fits without sideways scrolling.
   const [areaW, setAreaW] = useState(1000);
-  useEffect(() => {
-    const el = areaRef.current;
+  const roRef = useRef(null);
+  const scrollRef = useCallback((el) => {
+    if (roRef.current) { roRef.current.disconnect(); roRef.current = null; }
     if (!el) return;
     const ro = new ResizeObserver(() => setAreaW(el.clientWidth));
     ro.observe(el);
-    return () => ro.disconnect();
+    roRef.current = ro;
+  }, []);
+  // Height: fill down to the bottom of the window, leaving room for the help line.
+  const wrapRef = useRef(null);
+  const [fillH, setFillH] = useState(600);
+  useEffect(() => {
+    const measure = () => {
+      const el = wrapRef.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      setFillH(Math.max(320, window.innerHeight - top - 44));
+    };
+    measure();
+    const t = setTimeout(measure, 300);
+    window.addEventListener("resize", measure);
+    return () => { clearTimeout(t); window.removeEventListener("resize", measure); };
   }, []);
   const EDGE = 9; // px at each end of a booking that stretches it instead of moving it
 
@@ -3615,7 +3631,7 @@ function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBookin
 
   // A mark every half hour: hours as "6pm", half hours as "6:30".
   const hourMarks = [];
-  for (let m = Math.ceil(axisStart / 30) * 30; m <= axisEnd; m += 30) {
+  for (let m = Math.ceil(axisStart / 30) * 30; m < axisEnd; m += 30) {
     const h12 = (Math.floor(m / 60) % 12) || 12;
     const isHour = m % 60 === 0;
     const label = isHour ? `${h12}${Math.floor(m / 60) % 24 >= 12 ? "pm" : "am"}` : `${h12}:30`;
@@ -3719,13 +3735,13 @@ function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBookin
           )}
         </div>
       )}
-      <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "stretch" }}>
-      <DayBookingsPanel bookings={bookings} sittings={sittings} tables={tables} hoverId={hoverId} setHoverId={setHoverId} onEditBooking={onEditBooking} />
-      <div ref={areaRef} style={{ flex: "1 1 520px", minWidth: 0, background: "var(--panel)", border: "1px solid var(--border)", borderRadius: 14, overflow: "hidden" }}>
+      <div ref={wrapRef} style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "stretch" }}>
+      <DayBookingsPanel height={fillH} bookings={bookings} sittings={sittings} tables={tables} hoverId={hoverId} setHoverId={setHoverId} onEditBooking={onEditBooking} />
+      <div style={{ flex: "1 1 520px", minWidth: 0, height: fillH, background: "var(--panel)", border: "1px solid var(--border)", borderRadius: 14, overflow: "hidden" }}>
         {sortedTables.length === 0 ? (
           <div style={{ padding: 24, fontSize: 13, color: "var(--text-faint)" }}>No tables set up yet — add some in the Floor Plan Builder.</div>
         ) : (
-          <div style={{ maxHeight: "65vh", overflow: "auto" }}>
+          <div ref={scrollRef} style={{ height: "100%", overflow: "auto" }}>
             <div style={{ width: LABEL_W + totalWidth, position: "relative", userSelect: drag ? "none" : undefined }}>
               {nowLineLeft !== null && (
                 <div style={{ position: "absolute", left: LABEL_W + nowLineLeft, top: 0, bottom: 0, width: 2, background: "var(--danger)", zIndex: 5, pointerEvents: "none" }}>
@@ -3850,7 +3866,7 @@ function TimelineDay({ bookings, tables, sittings, date, step = 15, onEditBookin
 }
 
 // The day's bookings in time order, beside the timeline.
-function DayBookingsPanel({ bookings, sittings, tables, hoverId, setHoverId, onEditBooking }) {
+function DayBookingsPanel({ height, bookings, sittings, tables, hoverId, setHoverId, onEditBooking }) {
   const rows = bookings
     .map((b) => ({ b, start: bookingStartMinutes(b, sittings), end: bookingEndMinutes(b, sittings) }))
     .filter((x) => x.start !== null)
@@ -3863,7 +3879,7 @@ function DayBookingsPanel({ bookings, sittings, tables, hoverId, setHoverId, onE
     return a.slice(-2) === z.slice(-2) ? `${a.slice(0, -3)} – ${z}` : `${a.replace(" ", "")} – ${z}`;
   };
   return (
-    <div style={{ flex: "0 0 280px", maxWidth: "100%", background: "var(--panel)", border: "1px solid var(--border)", borderRadius: 14, overflow: "hidden", display: "flex", flexDirection: "column", maxHeight: "calc(65vh + 2px)" }}>
+    <div style={{ flex: "0 0 280px", maxWidth: "100%", background: "var(--panel)", border: "1px solid var(--border)", borderRadius: 14, overflow: "hidden", display: "flex", flexDirection: "column", height }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 14px", height: 33, borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
         <span style={{ flex: 1, fontSize: 11, fontWeight: 700, color: "var(--text-dim)", letterSpacing: "0.05em" }}>BOOKINGS ({rows.length})</span>
         <span title="Guests" aria-label="Guests" style={{ width: 30, display: "flex", justifyContent: "center", color: "var(--text-dim)" }}>
